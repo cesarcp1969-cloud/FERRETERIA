@@ -19,6 +19,7 @@ export interface Category {
   id: string;
   name: string;
   description: string | null;
+  imageUrl: string | null;
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -35,6 +36,7 @@ export interface Product {
   sku: string;
   name: string;
   description: string | null;
+  imageUrl: string | null;
   categoryId: string;
   purchasePrice: number;
   salePrice: number;

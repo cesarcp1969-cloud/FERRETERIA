@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -20,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Upload, X, ImageIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Product, Category } from '@/lib/types';
 
@@ -47,6 +47,12 @@ export function ProductForm({ open, onOpenChange, product, categories, onSuccess
   const [unit, setUnit] = useState('unidad');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  // Image upload state
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const isEditing = !!product;
 
   useEffect(() => {
@@ -60,6 +66,8 @@ export function ProductForm({ open, onOpenChange, product, categories, onSuccess
       setStock(product.stock.toString());
       setMinStock(product.minStock.toString());
       setUnit(product.unit);
+      setImageUrl(product.imageUrl || null);
+      setImagePreview(product.imageUrl || null);
     } else {
       setSku('');
       setName('');
@@ -70,6 +78,8 @@ export function ProductForm({ open, onOpenChange, product, categories, onSuccess
       setStock('0');
       setMinStock('5');
       setUnit('unidad');
+      setImageUrl(null);
+      setImagePreview(null);
     }
     setErrors({});
   }, [product, open]);
@@ -83,6 +93,64 @@ export function ProductForm({ open, onOpenChange, product, categories, onSuccess
     const prefix = cat ? cat.name.substring(0, 3).toUpperCase() : 'PRD';
     const num = Math.floor(Math.random() * 9000) + 1000;
     setSku(`${prefix}-${num}`);
+  };
+
+  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Validate file type
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
+    if (!allowedTypes.includes(file.type)) {
+      toast.error('Tipo de archivo no permitido. Use JPG, PNG, GIF, WebP o SVG');
+      return;
+    }
+
+    // Validate file size (5MB)
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('El archivo es demasiado grande. Máximo 5MB');
+      return;
+    }
+
+    // Show preview immediately
+    const reader = new FileReader();
+    reader.onload = (ev) => setImagePreview(ev.target?.result as string);
+    reader.readAsDataURL(file);
+
+    // Upload to server
+    setUploadingImage(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || 'Error al subir imagen');
+        setImagePreview(null);
+        return;
+      }
+
+      setImageUrl(data.imageUrl);
+      toast.success('Imagen subida correctamente');
+    } catch {
+      toast.error('Error al subir la imagen');
+      setImagePreview(null);
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleRemoveImage = () => {
+    setImageUrl(null);
+    setImagePreview(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
   const validate = (): boolean => {
@@ -110,6 +178,7 @@ export function ProductForm({ open, onOpenChange, product, categories, onSuccess
         sku: sku.trim(),
         name: name.trim(),
         description: description.trim() || null,
+        imageUrl: imageUrl || null,
         categoryId,
         purchasePrice: parseFloat(purchasePrice) || 0,
         salePrice: parseFloat(salePrice),
@@ -155,6 +224,70 @@ export function ProductForm({ open, onOpenChange, product, categories, onSuccess
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Image Upload */}
+          <div className="space-y-2">
+            <Label>Imagen del Producto</Label>
+            <div className="flex items-start gap-4">
+              {/* Preview */}
+              <div className="relative h-24 w-24 shrink-0 rounded-lg border-2 border-dashed border-muted-foreground/25 overflow-hidden bg-muted/30">
+                {imagePreview ? (
+                  <>
+                    <img
+                      src={imagePreview}
+                      alt="Vista previa"
+                      className="h-full w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleRemoveImage}
+                      className="absolute -right-1 -top-1 rounded-full bg-destructive p-0.5 text-destructive-foreground shadow-md hover:bg-destructive/90 transition-colors"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center">
+                    <ImageIcon className="h-8 w-8 text-muted-foreground/40" />
+                  </div>
+                )}
+              </div>
+
+              {/* Upload button */}
+              <div className="flex flex-col gap-2 flex-1">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml"
+                  className="hidden"
+                  onChange={handleImageSelect}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingImage}
+                  className="w-full"
+                >
+                  {uploadingImage ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Subiendo...
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="mr-2 h-4 w-4" />
+                      Subir Imagen
+                    </>
+                  )}
+                </Button>
+                <p className="text-[11px] text-muted-foreground leading-tight">
+                  JPG, PNG, GIF, WebP o SVG. Máximo 5MB.
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* SKU */}
           <div className="space-y-2">
             <Label htmlFor="sku">SKU *</Label>
@@ -299,7 +432,7 @@ export function ProductForm({ open, onOpenChange, product, categories, onSuccess
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || uploadingImage}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {isEditing ? 'Actualizar' : 'Crear'}
             </Button>
