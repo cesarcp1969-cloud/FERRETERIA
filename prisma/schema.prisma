@@ -1,0 +1,249 @@
+// ============================================================
+// FERRETERÍA ERP - Esquema de Base de Datos
+// Stack: Next.js 16 + Prisma ORM + SQLite
+// Normativa: Facturación Electrónica SRI Ecuador
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// USUARIOS Y ROLES
+// Roles: admin, vendedor, cliente
+// ============================================================
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      String   @default("vendedor") // admin, vendedor, cliente
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  orders     Order[]        // Ventas registradas por este vendedor
+  stockMovs  StockMovement[] // Movimientos de stock registrados
+
+  @@index([role])
+  @@index([email])
+}
+
+// ============================================================
+// INVENTARIO
+// Productos, Categorías y Alertas de Stock
+// ============================================================
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relaciones
+  products Product[]
+
+  @@index([name])
+}
+
+model Product {
+  id           String   @id @default(cuid())
+  sku          String   @unique
+  name         String
+  description  String?
+  categoryId   String
+  purchasePrice Float   @default(0) // Precio de compra (costo)
+  salePrice    Float   @default(0) // Precio de venta
+  stock        Int     @default(0) // Stock actual
+  minStock     Int     @default(5) // Stock mínimo para alertas
+  unit         String   @default("unidad") // unidad, metro, kilo, litro, etc.
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relaciones
+  category     Category        @relation(fields: [categoryId], references: [id])
+  orderItems   OrderItem[]
+  stockMovements StockMovement[]
+
+  @@index([sku])
+  @@index([name])
+  @@index([categoryId])
+  @@index([stock]) // Para consultas de alertas de stock bajo
+}
+
+model StockMovement {
+  id         String   @id @default(cuid())
+  productId  String
+  type       String   // entry, exit, adjustment
+  quantity   Int      // Positivo para entry, negativo para exit/adjustment
+  reason     String?  // Motivo del movimiento
+  reference  String?  // Referencia al documento (orderId, invoiceId, etc.)
+  userId     String
+  createdAt  DateTime @default(now())
+
+  // Relaciones
+  product Product @relation(fields: [productId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@index([productId])
+  @@index([type])
+  @@index([createdAt])
+}
+
+// ============================================================
+// ENTIDADES: CLIENTES Y PROVEEDORES
+// Datos fiscales según normativa SRI Ecuador
+// ============================================================
+
+model Client {
+  id             String   @id @default(cuid())
+  type           String   @default("natural") // natural, juridica
+  documentType   String   @default("cedula")  // cedula, ruc, pasaporte
+  documentNumber String   @unique
+  name           String   // Nombre completo o razón social
+  tradeName      String?  // Nombre comercial
+  email          String?
+  phone          String?
+  address        String?
+  city           String?
+  taxRate        Float    @default(12) // Porcentaje de IVA (12% Ecuador)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relaciones
+  orders   Order[]
+  invoices Invoice[]
+
+  @@index([documentNumber])
+  @@index([name])
+  @@index([type])
+}
+
+model Supplier {
+  id             String   @id @default(cuid())
+  type           String   @default("juridica") // natural, juridica
+  documentType   String   @default("ruc")      // cedula, ruc, pasaporte
+  documentNumber String   @unique
+  name           String   // Razón social
+  tradeName      String?  // Nombre comercial
+  email          String?
+  phone          String?
+  address        String?
+  city           String?
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([documentNumber])
+  @@index([name])
+}
+
+// ============================================================
+// TRANSACCIONES: PEDIDOS, VENTAS Y FACTURACIÓN
+// ============================================================
+
+model Order {
+  id          String   @id @default(cuid())
+  orderNumber String   @unique // Número secuencial de pedido
+  clientId    String
+  userId      String   // Vendedor que registra la venta
+  status      String   @default("pending") // pending, confirmed, invoiced, cancelled
+  subtotal    Float    @default(0) // Subtotal sin IVA
+  tax         Float    @default(0) // Total IVA
+  total       Float    @default(0) // Total con IVA
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relaciones
+  client     Client      @relation(fields: [clientId], references: [id])
+  user       User        @relation(fields: [userId], references: [id])
+  items      OrderItem[]
+  invoice    Invoice?
+
+  @@index([orderNumber])
+  @@index([clientId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id        String @id @default(cuid())
+  orderId   String
+  productId String
+  quantity  Int    @default(1)
+  unitPrice Float  @default(0) // Precio unitario al momento de la venta
+  discount  Float  @default(0) // Descuento por línea
+  subtotal  Float  @default(0) // (unitPrice - discount) * quantity (sin IVA)
+  tax       Float  @default(0) // IVA de esta línea
+  total     Float  @default(0) // subtotal + tax
+
+  // Relaciones
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+// ============================================================
+// FACTURACIÓN ELECTRÓNICA - SRI ECUADOR
+// Campos según normativa del Servicio de Rentas Internas
+// ============================================================
+
+model Invoice {
+  id               String   @id @default(cuid())
+  invoiceNumber    String   @unique // Secuencial: 001-001-000000001
+  orderId          String   @unique // Una factura por pedido
+  clientId         String
+  // --- Campos SRI ---
+  accessKey        String?  // Clave de acceso generada (49 dígitos)
+  environment      String   @default("pruebas") // pruebas, producción
+  emissionType     String   @default("normal")  // normal, contingencia
+  xmlContent       String?  // XML firmado digitalmente
+  jsonContent      String?  // Representación JSON del comprobante
+  signature        String?  // Firma digital (PKCS#7)
+  // --- Estado SRI ---
+  sriStatus        String   @default("pending") // pending, signed, sent, authorized, rejected, not_returned
+  sriAuthNumber    String?  // Número de autorización del SRI
+  sriAuthDate      String?  // Fecha y hora de autorización
+  sriMessages      String?  // Mensajes del SRI (JSON con comprobantes rechazados)
+  // --- Metadata ---
+  issueDate        DateTime @default(now()) // Fecha de emisión
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relaciones
+  order Order  @relation(fields: [orderId], references: [id])
+  client Client @relation(fields: [clientId], references: [id])
+
+  @@index([invoiceNumber])
+  @@index([sriStatus])
+  @@index([clientId])
+  @@index([issueDate])
+}
+
+// ============================================================
+// CONFIGURACIÓN DEL SISTEMA
+// ============================================================
+
+model SystemConfig {
+  id                String @id @default(cuid())
+  key               String @unique
+  value             String
+  description       String?
+  updatedAt         DateTime @updatedAt
+
+  @@index([key])
+}
