@@ -317,6 +317,20 @@ function POSTerminal() {
                         inCart ? 'border-emerald-300 bg-emerald-50/50 dark:border-emerald-700 dark:bg-emerald-950/20' : ''
                       }`}
                     >
+                      {/* Product image */}
+                      <div className="h-12 w-12 shrink-0 rounded-md border overflow-hidden bg-muted/30">
+                        {product.imageUrl ? (
+                          <img
+                            src={product.imageUrl}
+                            alt={product.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center">
+                            <Package className="h-5 w-5 text-muted-foreground/40" />
+                          </div>
+                        )}
+                      </div>
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-sm truncate">{product.name}</p>
                         <p className="text-xs text-muted-foreground">{product.sku}</p>

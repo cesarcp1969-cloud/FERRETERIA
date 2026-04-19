@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Upload, X, ImageIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Category } from '@/lib/types';
 
@@ -30,18 +30,86 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
   const [description, setDescription] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  // Image upload state
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const isEditing = !!category;
 
   useEffect(() => {
     if (category) {
       setName(category.name);
       setDescription(category.description || '');
+      setImageUrl(category.imageUrl || null);
+      setImagePreview(category.imageUrl || null);
     } else {
       setName('');
       setDescription('');
+      setImageUrl(null);
+      setImagePreview(null);
     }
     setErrors({});
   }, [category, open]);
+
+  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Validate file type
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
+    if (!allowedTypes.includes(file.type)) {
+      toast.error('Tipo de archivo no permitido. Use JPG, PNG, GIF, WebP o SVG');
+      return;
+    }
+
+    // Validate file size (5MB)
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('El archivo es demasiado grande. Máximo 5MB');
+      return;
+    }
+
+    // Show preview immediately
+    const reader = new FileReader();
+    reader.onload = (ev) => setImagePreview(ev.target?.result as string);
+    reader.readAsDataURL(file);
+
+    // Upload to server
+    setUploadingImage(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || 'Error al subir imagen');
+        setImagePreview(null);
+        return;
+      }
+
+      setImageUrl(data.imageUrl);
+      toast.success('Imagen subida correctamente');
+    } catch {
+      toast.error('Error al subir la imagen');
+      setImagePreview(null);
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleRemoveImage = () => {
+    setImageUrl(null);
+    setImagePreview(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
 
   const validate = (): boolean => {
     const newErrors: Record<string, string> = {};
@@ -59,6 +127,7 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
       const body = {
         name: name.trim(),
         description: description.trim() || null,
+        imageUrl: imageUrl || null,
       };
 
       const url = isEditing ? `/api/categories/${category.id}` : '/api/categories';
@@ -89,7 +158,7 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEditing ? 'Editar Categoría' : 'Nueva Categoría'}</DialogTitle>
           <DialogDescription>
@@ -98,6 +167,70 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Image Upload */}
+          <div className="space-y-2">
+            <Label>Imagen de la Categoría</Label>
+            <div className="flex items-start gap-4">
+              {/* Preview */}
+              <div className="relative h-24 w-24 shrink-0 rounded-lg border-2 border-dashed border-muted-foreground/25 overflow-hidden bg-muted/30">
+                {imagePreview ? (
+                  <>
+                    <img
+                      src={imagePreview}
+                      alt="Vista previa"
+                      className="h-full w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleRemoveImage}
+                      className="absolute -right-1 -top-1 rounded-full bg-destructive p-0.5 text-destructive-foreground shadow-md hover:bg-destructive/90 transition-colors"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center">
+                    <ImageIcon className="h-8 w-8 text-muted-foreground/40" />
+                  </div>
+                )}
+              </div>
+
+              {/* Upload button */}
+              <div className="flex flex-col gap-2 flex-1">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml"
+                  className="hidden"
+                  onChange={handleImageSelect}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingImage}
+                  className="w-full"
+                >
+                  {uploadingImage ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Subiendo...
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="mr-2 h-4 w-4" />
+                      Subir Imagen
+                    </>
+                  )}
+                </Button>
+                <p className="text-[11px] text-muted-foreground leading-tight">
+                  JPG, PNG, GIF, WebP o SVG. Máximo 5MB.
+                </p>
+              </div>
+            </div>
+          </div>
+
           <div className="space-y-2">
             <Label htmlFor="catName">Nombre *</Label>
             <Input
@@ -125,7 +258,7 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || uploadingImage}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {isEditing ? 'Actualizar' : 'Crear'}
             </Button>

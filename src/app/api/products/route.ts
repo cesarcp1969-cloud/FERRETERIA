@@ -82,6 +82,7 @@ export async function POST(request: Request) {
         sku,
         name,
         description: description || null,
+        imageUrl: body.imageUrl || null,
         categoryId,
         purchasePrice: purchasePrice || 0,
         salePrice,

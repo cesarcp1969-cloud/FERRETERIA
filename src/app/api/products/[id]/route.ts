@@ -58,6 +58,7 @@ export async function PUT(
         ...(body.sku && { sku: body.sku }),
         ...(body.name && { name: body.name }),
         ...(body.description !== undefined && { description: body.description }),
+        ...(body.imageUrl !== undefined && { imageUrl: body.imageUrl }),
         ...(body.categoryId && { categoryId: body.categoryId }),
         ...(body.purchasePrice !== undefined && { purchasePrice: body.purchasePrice }),
         ...(body.salePrice !== undefined && { salePrice: body.salePrice }),

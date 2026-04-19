@@ -328,6 +328,7 @@ export function InventoryView() {
                     <Table>
                       <TableHeader>
                         <TableRow>
+                          <TableHead className="w-[50px]">Img</TableHead>
                           <TableHead className="w-[100px]">SKU</TableHead>
                           <TableHead>Nombre</TableHead>
                           <TableHead>Categoría</TableHead>
@@ -345,17 +346,34 @@ export function InventoryView() {
                           const isOutOfStock = product.stock === 0;
                           return (
                             <TableRow key={product.id}>
+                              <TableCell>
+                                <div className="h-10 w-10 shrink-0 rounded-md border overflow-hidden bg-muted/30">
+                                  {product.imageUrl ? (
+                                    <img
+                                      src={product.imageUrl}
+                                      alt={product.name}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="flex h-full w-full items-center justify-center">
+                                      <Package className="h-4 w-4 text-muted-foreground/40" />
+                                    </div>
+                                  )}
+                                </div>
+                              </TableCell>
                               <TableCell className="font-mono text-xs">
                                 {product.sku}
                               </TableCell>
                               <TableCell>
-                                <div>
-                                  <p className="font-medium text-sm">{product.name}</p>
-                                  {product.description && (
-                                    <p className="text-xs text-muted-foreground truncate max-w-[200px]">
-                                      {product.description}
-                                    </p>
-                                  )}
+                                <div className="flex items-center gap-2">
+                                  <div>
+                                    <p className="font-medium text-sm">{product.name}</p>
+                                    {product.description && (
+                                      <p className="text-xs text-muted-foreground truncate max-w-[200px]">
+                                        {product.description}
+                                      </p>
+                                    )}
+                                  </div>
                                 </div>
                               </TableCell>
                               <TableCell>
@@ -496,7 +514,21 @@ export function InventoryView() {
               </Card>
             ) : (
               categories.map((cat) => (
-                <Card key={cat.id} className="group relative">
+                <Card key={cat.id} className="group relative overflow-hidden">
+                  {/* Category Image */}
+                  {cat.imageUrl ? (
+                    <div className="h-32 w-full overflow-hidden">
+                      <img
+                        src={cat.imageUrl}
+                        alt={cat.name}
+                        className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                      />
+                    </div>
+                  ) : (
+                    <div className="h-32 w-full bg-muted/30 flex items-center justify-center">
+                      <Tags className="h-10 w-10 text-muted-foreground/30" />
+                    </div>
+                  )}
                   <CardHeader className="pb-2">
                     <div className="flex items-start justify-between">
                       <div>

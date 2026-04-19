@@ -42,6 +42,7 @@ export async function POST(request: Request) {
       data: {
         name,
         description: description || null,
+        imageUrl: body.imageUrl || null,
       },
     });
 
