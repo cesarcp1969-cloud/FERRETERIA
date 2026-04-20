@@ -39,18 +39,24 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
   const isEditing = !!category;
 
   useEffect(() => {
-    if (category) {
-      setName(category.name);
-      setDescription(category.description || '');
-      setImageUrl(category.imageUrl || null);
-      setImagePreview(category.imageUrl || null);
-    } else {
-      setName('');
-      setDescription('');
-      setImageUrl(null);
-      setImagePreview(null);
+    if (open) {
+      if (category) {
+        setName(category.name);
+        setDescription(category.description || '');
+        setImageUrl(category.imageUrl || null);
+        setImagePreview(category.imageUrl || null);
+      } else {
+        setName('');
+        setDescription('');
+        setImageUrl(null);
+        setImagePreview(null);
+      }
+      setErrors({});
+      // Reset file input
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
     }
-    setErrors({});
   }, [category, open]);
 
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -61,14 +67,22 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
     const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
     if (!allowedTypes.includes(file.type)) {
       toast.error('Tipo de archivo no permitido. Use JPG, PNG, GIF, WebP o SVG');
+      // Reset file input
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
     // Validate file size (5MB)
     if (file.size > 5 * 1024 * 1024) {
       toast.error('El archivo es demasiado grande. Máximo 5MB');
+      // Reset file input
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
+
+    // Save current state in case we need to revert
+    const previousImageUrl = imageUrl;
+    const previousImagePreview = imagePreview;
 
     // Show preview immediately
     const reader = new FileReader();
@@ -89,17 +103,23 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error || 'Error al subir imagen');
-        setImagePreview(null);
+        // Revert to previous state
+        setImageUrl(previousImageUrl);
+        setImagePreview(previousImagePreview);
         return;
       }
 
       setImageUrl(data.imageUrl);
       toast.success('Imagen subida correctamente');
     } catch {
-      toast.error('Error al subir la imagen');
-      setImagePreview(null);
+      toast.error('Error al subir la imagen. Verifique su conexión e intente de nuevo.');
+      // Revert to previous state
+      setImageUrl(previousImageUrl);
+      setImagePreview(previousImagePreview);
     } finally {
       setUploadingImage(false);
+      // Reset file input so the same file can be selected again
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -122,15 +142,21 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
     e.preventDefault();
     if (!validate()) return;
 
+    // Prevent submit if image is still uploading
+    if (uploadingImage) {
+      toast.warning('Espere a que la imagen termine de subir');
+      return;
+    }
+
     setLoading(true);
     try {
-      const body = {
+      const body: Record<string, string | null> = {
         name: name.trim(),
         description: description.trim() || null,
         imageUrl: imageUrl || null,
       };
 
-      const url = isEditing ? `/api/categories/${category.id}` : '/api/categories';
+      const url = isEditing ? `/api/categories/${category!.id}` : '/api/categories';
       const method = isEditing ? 'PUT' : 'POST';
 
       const res = await fetch(url, {
@@ -146,11 +172,11 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
         return;
       }
 
-      toast.success(isEditing ? 'Categoría actualizada' : 'Categoría creada');
+      toast.success(isEditing ? 'Categoría actualizada correctamente' : 'Categoría creada correctamente');
       onOpenChange(false);
       onSuccess();
     } catch {
-      toast.error('Error de conexión');
+      toast.error('Error de conexión. Intente nuevamente.');
     } finally {
       setLoading(false);
     }
@@ -183,7 +209,8 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
                     <button
                       type="button"
                       onClick={handleRemoveImage}
-                      className="absolute -right-1 -top-1 rounded-full bg-destructive p-0.5 text-destructive-foreground shadow-md hover:bg-destructive/90 transition-colors"
+                      disabled={uploadingImage}
+                      className="absolute -right-1 -top-1 rounded-full bg-destructive p-0.5 text-destructive-foreground shadow-md hover:bg-destructive/90 transition-colors disabled:opacity-50"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -259,8 +286,19 @@ export function CategoryForm({ open, onOpenChange, category, onSuccess }: Catego
               Cancelar
             </Button>
             <Button type="submit" disabled={loading || uploadingImage}>
-              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {isEditing ? 'Actualizar' : 'Crear'}
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Guardando...
+                </>
+              ) : uploadingImage ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Subiendo imagen...
+                </>
+              ) : (
+                isEditing ? 'Actualizar' : 'Crear'
+              )}
             </Button>
           </DialogFooter>
         </form>
