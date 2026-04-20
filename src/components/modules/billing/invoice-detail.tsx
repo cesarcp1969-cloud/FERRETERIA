@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -67,6 +67,12 @@ export function InvoiceDetail({
   const [xmlContent, setXmlContent] = useState<string | null>(null);
   const [xmlLoading, setXmlLoading] = useState(false);
 
+  // Reset XML content when invoice changes
+  useEffect(() => {
+    setXmlContent(null);
+    setXmlExpanded(false);
+  }, [invoice?.id]);
+
   if (!invoice) return null;
 
   const statusInfo = formatSriStatus(invoice.sriStatus);
@@ -74,16 +80,18 @@ export function InvoiceDetail({
 
   // Fetch XML content
   const fetchXml = async () => {
-    if (xmlContent) return;
     setXmlLoading(true);
     try {
       const res = await fetch(`/api/invoices/${invoice.id}/xml`);
       if (res.ok) {
         const data = await res.json();
         setXmlContent(data.xml || 'No se pudo generar el XML');
+      } else {
+        const errorData = await res.json().catch(() => ({ error: 'Error desconocido' }));
+        setXmlContent(errorData.error || 'No se pudo obtener el XML');
       }
     } catch {
-      setXmlContent('Error al obtener el XML');
+      setXmlContent('Error al obtener el XML. Verifique su conexión.');
     } finally {
       setXmlLoading(false);
     }

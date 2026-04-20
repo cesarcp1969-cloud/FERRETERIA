@@ -100,8 +100,12 @@ export function BillingView() {
       const res = await fetch(`/api/invoices/${invoice.id}/xml`);
       if (res.ok) {
         const data = await res.json();
-        const xmlContent = data.xml || '';
-        const blob = new Blob([xmlContent], { type: 'application/xml' });
+        const xmlStr = data.xml || '';
+        if (!xmlStr) {
+          toast({ title: 'Sin XML', description: 'La factura no tiene contenido XML generado', variant: 'destructive' });
+          return;
+        }
+        const blob = new Blob([xmlStr], { type: 'application/xml' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -111,10 +115,15 @@ export function BillingView() {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
       } else {
-        throw new Error('Error al obtener XML');
+        const errorData = await res.json().catch(() => ({ error: 'Error desconocido' }));
+        throw new Error(errorData.error || 'Error al obtener XML');
       }
-    } catch {
-      toast({ title: 'Error', description: 'No se pudo descargar el XML', variant: 'destructive' });
+    } catch (err) {
+      toast({
+        title: 'Error',
+        description: err instanceof Error ? err.message : 'No se pudo descargar el XML',
+        variant: 'destructive',
+      });
     }
   };
 
