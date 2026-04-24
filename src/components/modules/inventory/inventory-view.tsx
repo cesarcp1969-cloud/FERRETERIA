@@ -43,6 +43,11 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from '@/components/ui/hover-card';
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -60,12 +65,14 @@ import {
   Filter,
   Loader2,
   ArrowRightLeft,
+  Building2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Product, Category, StockMovement } from '@/lib/types';
 import { ProductForm } from './product-form';
 import { CategoryForm } from './category-form';
 import { StockAdjustmentForm } from './stock-adjustment-form';
+import { WarehouseForm, type Warehouse } from './warehouse-form';
 
 const formatCurrency = (amount: number) => '$' + amount.toFixed(2);
 const formatDate = (date: string) => new Date(date).toLocaleDateString('es-EC');
@@ -88,6 +95,7 @@ export function InventoryView() {
   // Products state
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [lowStockFilter, setLowStockFilter] = useState(false);
@@ -105,9 +113,11 @@ export function InventoryView() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [categoryFormOpen, setCategoryFormOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [warehouseFormOpen, setWarehouseFormOpen] = useState(false);
+  const [editingWarehouse, setEditingWarehouse] = useState<Warehouse | null>(null);
   const [stockAdjustmentOpen, setStockAdjustmentOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [deletingItem, setDeletingItem] = useState<{ type: 'product' | 'category'; id: string; name: string } | null>(null);
+  const [deletingItem, setDeletingItem] = useState<{ type: 'product' | 'category' | 'warehouse'; id: string; name: string } | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   // Pagination for products
@@ -143,6 +153,17 @@ export function InventoryView() {
     }
   }, []);
 
+  const fetchWarehouses = useCallback(async () => {
+    try {
+      const res = await fetch('/api/warehouses');
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      setWarehouses(data);
+    } catch {
+      toast.error('Error al cargar bodegas');
+    }
+  }, []);
+
   const fetchMovements = useCallback(async () => {
     setLoadingMovements(true);
     try {
@@ -171,6 +192,10 @@ export function InventoryView() {
   }, [fetchCategories]);
 
   useEffect(() => {
+    fetchWarehouses();
+  }, [fetchWarehouses]);
+
+  useEffect(() => {
     fetchMovements();
   }, [fetchMovements]);
 
@@ -178,9 +203,10 @@ export function InventoryView() {
     if (!deletingItem) return;
     setDeleteLoading(true);
     try {
-      const endpoint = deletingItem.type === 'product'
-        ? `/api/products/${deletingItem.id}`
-        : `/api/categories/${deletingItem.id}`;
+      let endpoint = '';
+      if (deletingItem.type === 'product') endpoint = `/api/products/${deletingItem.id}`;
+      else if (deletingItem.type === 'category') endpoint = `/api/categories/${deletingItem.id}`;
+      else if (deletingItem.type === 'warehouse') endpoint = `/api/warehouses/${deletingItem.id}`;
 
       const res = await fetch(endpoint, { method: 'DELETE' });
       if (!res.ok) {
@@ -190,14 +216,16 @@ export function InventoryView() {
       }
 
       toast.success(
-        deletingItem.type === 'product' ? 'Producto eliminado' : 'Categoría eliminada'
+        deletingItem.type === 'product' ? 'Producto eliminado' : deletingItem.type === 'category' ? 'Categoría eliminada' : 'Bodega eliminada'
       );
       setDeleteDialogOpen(false);
       setDeletingItem(null);
       if (deletingItem.type === 'product') {
         fetchProducts();
-      } else {
+      } else if (deletingItem.type === 'category') {
         fetchCategories();
+      } else {
+        fetchWarehouses();
       }
     } catch {
       toast.error('Error de conexión');
@@ -234,6 +262,14 @@ export function InventoryView() {
           <TabsTrigger value="categories" className="gap-2">
             <Tags className="h-4 w-4" />
             Categorías
+          </TabsTrigger>
+          <TabsTrigger value="warehouses" className="gap-2">
+            <Building2 className="h-4 w-4" />
+            Bodegas
+          </TabsTrigger>
+          <TabsTrigger value="by-warehouse" className="gap-2">
+            <Building2 className="h-4 w-4" />
+            Stock por Bodega
           </TabsTrigger>
           <TabsTrigger value="stock" className="gap-2">
             <ArrowRightLeft className="h-4 w-4" />
@@ -388,17 +424,47 @@ export function InventoryView() {
                                 {formatCurrency(product.salePrice)}
                               </TableCell>
                               <TableCell className="text-center">
-                                {isOutOfStock ? (
-                                  <Badge variant="destructive" className="text-xs">
-                                    {product.stock}
-                                  </Badge>
-                                ) : isLowStock ? (
-                                  <Badge variant="outline" className="bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400 border-amber-200 text-xs">
-                                    {product.stock}
-                                  </Badge>
-                                ) : (
-                                  <span className="text-sm font-medium">{product.stock}</span>
-                                )}
+                                <HoverCard>
+                                  <HoverCardTrigger className="cursor-pointer underline-offset-4 hover:underline">
+                                    {isOutOfStock ? (
+                                      <Badge variant="destructive" className="text-xs">
+                                        {product.stock}
+                                      </Badge>
+                                    ) : isLowStock ? (
+                                      <Badge variant="outline" className="bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400 border-amber-200 text-xs">
+                                        {product.stock}
+                                      </Badge>
+                                    ) : (
+                                      <span className="text-sm font-medium">{product.stock}</span>
+                                    )}
+                                  </HoverCardTrigger>
+                                  <HoverCardContent className="w-80" align="end">
+                                    <div className="space-y-2">
+                                      <h4 className="text-sm font-semibold">Stock por bodega</h4>
+                                      <div className="text-sm text-left">
+                                        {product.warehouseStocks && product.warehouseStocks.length > 0 ? (
+                                          <div className="space-y-1.5 mt-2">
+                                            {product.warehouseStocks.map((ws) => (
+                                              <div key={ws.id} className="flex justify-between items-center border-b pb-1 last:border-0 last:pb-0">
+                                                <span className="text-muted-foreground flex items-center gap-1.5">
+                                                  <Building2 className="h-3 w-3" />
+                                                  <span className="truncate max-w-[180px]">{ws.warehouse?.name || 'Bodega principal'}</span>
+                                                </span>
+                                                <span className="font-medium">{ws.stock}</span>
+                                              </div>
+                                            ))}
+                                            <div className="flex justify-between items-center pt-2 border-t border-muted-foreground/20 mt-2">
+                                              <span className="font-semibold">Total</span>
+                                              <span className="font-semibold">{product.stock}</span>
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <p className="text-muted-foreground text-xs">Stock unificado sin desglose por bodega.</p>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </HoverCardContent>
+                                </HoverCard>
                               </TableCell>
                               <TableCell className="text-center text-sm text-muted-foreground">
                                 {product.minStock}
@@ -587,6 +653,247 @@ export function InventoryView() {
           </div>
         </TabsContent>
 
+        {/* ===================== WAREHOUSES TAB ===================== */}
+        <TabsContent value="warehouses" className="space-y-4">
+          <div className="flex justify-end">
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditingWarehouse(null);
+                setWarehouseFormOpen(true);
+              }}
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              Nueva Bodega
+            </Button>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {warehouses.length === 0 ? (
+              <Card className="col-span-full">
+                <CardContent className="flex flex-col items-center justify-center py-12">
+                  <Building2 className="h-12 w-12 text-muted-foreground/50" />
+                  <p className="mt-4 text-sm text-muted-foreground">
+                    No hay bodegas registradas
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-4"
+                    onClick={() => {
+                      setEditingWarehouse(null);
+                      setWarehouseFormOpen(true);
+                    }}
+                  >
+                    <Plus className="mr-2 h-4 w-4" />
+                    Crear Bodega
+                  </Button>
+                </CardContent>
+              </Card>
+            ) : (
+              warehouses.map((wh) => (
+                <Card key={wh.id} className="group relative overflow-hidden">
+                  <div className="h-32 w-full bg-muted/30 flex items-center justify-center">
+                    <Building2 className="h-10 w-10 text-muted-foreground/30" />
+                  </div>
+                  <CardHeader className="pb-2">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <CardTitle className="text-base">{wh.name}</CardTitle>
+                        {wh.location && (
+                          <CardDescription className="mt-1 line-clamp-2">
+                            {wh.location}
+                          </CardDescription>
+                        )}
+                        {wh.description && (
+                          <CardDescription className="mt-1 line-clamp-2">
+                            {wh.description}
+                          </CardDescription>
+                        )}
+                      </div>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onClick={() => {
+                              setEditingWarehouse(wh);
+                              setWarehouseFormOpen(true);
+                            }}
+                          >
+                            <Edit className="mr-2 h-4 w-4" />
+                            Editar
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="text-destructive"
+                            onClick={() => {
+                              setDeletingItem({ type: 'warehouse', id: wh.id, name: wh.name });
+                              setDeleteDialogOpen(true);
+                            }}
+                          >
+                            <Trash2 className="mr-2 h-4 w-4" />
+                            Eliminar
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex items-center gap-2">
+                      <Package className="h-4 w-4 text-muted-foreground" />
+                      <span className="text-sm text-muted-foreground">
+                        Bodega de inventario
+                      </span>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))
+            )}
+          </div>
+        </TabsContent>
+        
+        <TabsContent value="by-warehouse" className="space-y-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <CardTitle>Desglose de Stock por Bodega</CardTitle>
+                  <CardDescription>
+                    Visualiza la disponibilidad de productos en cada ubicación física.
+                  </CardDescription>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="relative w-full sm:w-64">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      placeholder="Buscar producto..."
+                      value={searchQuery}
+                      onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+                      className="pl-9 h-9"
+                    />
+                  </div>
+                  <Select value={categoryFilter} onValueChange={(v) => { setCategoryFilter(v === '__all__' ? '' : v); setCurrentPage(1); }}>
+                    <SelectTrigger className="w-full sm:w-48 h-9">
+                      <Filter className="mr-2 h-4 w-4 text-muted-foreground" />
+                      <SelectValue placeholder="Categoría" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__all__">Todas</SelectItem>
+                      {categories.map((cat) => (
+                        <SelectItem key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              {loadingProducts ? (
+                <div className="p-6 space-y-3">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <Skeleton key={i} className="h-12 w-full" />
+                  ))}
+                </div>
+              ) : warehouses.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-12">
+                  <Building2 className="h-12 w-12 text-muted-foreground/50" />
+                  <p className="mt-4 text-sm text-muted-foreground">
+                    No hay bodegas registradas para mostrar el desglose
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/50 hover:bg-muted/50">
+                        <TableHead className="min-w-[250px] font-semibold">Producto / SKU</TableHead>
+                        {warehouses.map(wh => (
+                          <TableHead key={wh.id} className="text-right min-w-[120px] font-semibold">
+                            <div className="flex flex-col items-end">
+                              <span>{wh.name}</span>
+                              <span className="text-[10px] font-normal text-muted-foreground uppercase tracking-wider">{wh.location || 'Sin ubicación'}</span>
+                            </div>
+                          </TableHead>
+                        ))}
+                        <TableHead className="text-right font-bold bg-muted/30 min-w-[100px]">Total Global</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {products.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={warehouses.length + 2} className="text-center py-12">
+                            <div className="flex flex-col items-center gap-2">
+                              <Package className="h-8 w-8 text-muted-foreground/30" />
+                              <p className="text-muted-foreground">No se encontraron productos con los filtros actuales</p>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        products.map((product: any) => (
+                          <TableRow key={product.id} className="hover:bg-muted/20 transition-colors">
+                            <TableCell>
+                              <div className="flex flex-col">
+                                <span className="font-medium text-sm">{product.name}</span>
+                                <span className="text-xs font-mono text-muted-foreground">{product.sku}</span>
+                              </div>
+                            </TableCell>
+                            {warehouses.map(wh => {
+                              const ws = product.warehouseStocks?.find((s: any) => s.warehouseId === wh.id);
+                              const qty = ws ? ws.stock : 0;
+                              const isLowInWarehouse = qty <= (product.minStock / Math.max(warehouses.length, 1));
+                              
+                              return (
+                                <TableCell key={wh.id} className="text-right">
+                                  <div className="flex flex-col items-end gap-1">
+                                    <span className={`text-sm font-semibold ${qty > 0 ? '' : 'text-muted-foreground/50'}`}>
+                                      {qty}
+                                    </span>
+                                    {qty > 0 && (
+                                      <Badge 
+                                        variant="outline" 
+                                        className={`text-[9px] px-1 h-3.5 border-0 ${
+                                          qty > product.minStock 
+                                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-400' 
+                                            : 'bg-amber-50 text-amber-700 dark:bg-amber-900/20 dark:text-amber-400'
+                                        }`}
+                                      >
+                                        {((qty / product.stock) * 100).toFixed(0)}%
+                                      </Badge>
+                                    )}
+                                  </div>
+                                </TableCell>
+                              );
+                            })}
+                            <TableCell className="text-right font-bold bg-muted/10">
+                              <div className="flex flex-col items-end">
+                                <span className={product.stock <= product.minStock ? 'text-destructive' : ''}>
+                                  {product.stock}
+                                </span>
+                                <span className="text-[10px] font-normal text-muted-foreground">
+                                  {product.unit}
+                                </span>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
         {/* ===================== STOCK MOVEMENTS TAB ===================== */}
         <TabsContent value="stock" className="space-y-4">
           {/* Filters */}
@@ -659,6 +966,7 @@ export function InventoryView() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>Producto</TableHead>
+                        <TableHead>Bodega</TableHead>
                         <TableHead className="text-center">Tipo</TableHead>
                         <TableHead className="text-right">Cantidad</TableHead>
                         <TableHead>Motivo</TableHead>
@@ -680,6 +988,9 @@ export function InventoryView() {
                                   {movement.product?.sku}
                                 </p>
                               </div>
+                            </TableCell>
+                            <TableCell className="text-sm text-muted-foreground">
+                              {movement.warehouse?.name || 'N/A'}
                             </TableCell>
                             <TableCell className="text-center">
                               <Badge variant="outline" className={typeConfig.className + ' text-xs'}>
@@ -732,11 +1043,20 @@ export function InventoryView() {
         onSuccess={fetchCategories}
       />
 
+      {/* Warehouse Form Dialog */}
+      <WarehouseForm
+        open={warehouseFormOpen}
+        onOpenChange={setWarehouseFormOpen}
+        warehouse={editingWarehouse}
+        onSuccess={fetchWarehouses}
+      />
+
       {/* Stock Adjustment Dialog */}
       <StockAdjustmentForm
         open={stockAdjustmentOpen}
         onOpenChange={setStockAdjustmentOpen}
         products={products}
+        warehouses={warehouses}
         onSuccess={() => {
           fetchProducts();
           fetchMovements();

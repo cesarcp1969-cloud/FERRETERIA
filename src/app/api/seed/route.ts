@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { hashPassword } from '@/lib/hash';
+import { Product } from '@prisma/client';
 
 /**
  * POST /api/seed
@@ -13,7 +14,7 @@ export async function POST() {
     const adminHash = await hashPassword('admin123');
     const vendedorHash = await hashPassword('vendedor123');
 
-    const admin = await db.user.upsert({
+    await db.user.upsert({
       where: { email: 'admin@ferreteria.com' },
       update: {},
       create: {
@@ -25,7 +26,7 @@ export async function POST() {
       },
     });
 
-    const vendedor = await db.user.upsert({
+    await db.user.upsert({
       where: { email: 'vendedor@ferreteria.com' },
       update: {},
       create: {
@@ -47,47 +48,47 @@ export async function POST() {
       { name: 'Fijaciones', description: 'Tornillos, clavos, pernos y anclajes' },
     ];
 
-    const categories = [];
+    const categoryMap: Record<string, string> = {};
     for (const cat of categoryData) {
       const category = await db.category.upsert({
         where: { name: cat.name },
         update: {},
         create: cat,
       });
-      categories.push(category);
+      categoryMap[cat.name] = category.id;
     }
 
     // --- Products ---
     const productData = [
       // Herramientas
-      { sku: 'HER-001', name: 'Martillo de uña 16oz', categoryId: categories[0].id, purchasePrice: 4.50, salePrice: 8.90, stock: 45, minStock: 10, unit: 'unidad' },
-      { sku: 'HER-002', name: 'Destornillador plano 6mm', categoryId: categories[0].id, purchasePrice: 1.80, salePrice: 3.50, stock: 60, minStock: 15, unit: 'unidad' },
-      { sku: 'HER-003', name: 'Llave ajustable 10"', categoryId: categories[0].id, purchasePrice: 6.00, salePrice: 12.50, stock: 25, minStock: 5, unit: 'unidad' },
+      { sku: 'HER-001', name: 'Martillo de uña 16oz', categoryId: categoryMap['Herramientas'], purchasePrice: 4.50, salePrice: 8.90, stock: 45, minStock: 10, unit: 'unidad' },
+      { sku: 'HER-002', name: 'Destornillador plano 6mm', categoryId: categoryMap['Herramientas'], purchasePrice: 1.80, salePrice: 3.50, stock: 60, minStock: 15, unit: 'unidad' },
+      { sku: 'HER-003', name: 'Llave ajustable 10"', categoryId: categoryMap['Herramientas'], purchasePrice: 6.00, salePrice: 12.50, stock: 25, minStock: 5, unit: 'unidad' },
       // Electricidad
-      { sku: 'ELE-001', name: 'Cable THW 12 AWG (metro)', categoryId: categories[1].id, purchasePrice: 0.45, salePrice: 0.95, stock: 500, minStock: 100, unit: 'metro' },
-      { sku: 'ELE-002', name: 'Interruptor simple', categoryId: categories[1].id, purchasePrice: 0.80, salePrice: 1.75, stock: 80, minStock: 20, unit: 'unidad' },
-      { sku: 'ELE-003', name: 'Tomacorriente doble', categoryId: categories[1].id, purchasePrice: 1.10, salePrice: 2.40, stock: 65, minStock: 15, unit: 'unidad' },
+      { sku: 'ELE-001', name: 'Cable THW 12 AWG (metro)', categoryId: categoryMap['Electricidad'], purchasePrice: 0.45, salePrice: 0.95, stock: 500, minStock: 100, unit: 'metro' },
+      { sku: 'ELE-002', name: 'Interruptor simple', categoryId: categoryMap['Electricidad'], purchasePrice: 0.80, salePrice: 1.75, stock: 80, minStock: 20, unit: 'unidad' },
+      { sku: 'ELE-003', name: 'Tomacorriente doble', categoryId: categoryMap['Electricidad'], purchasePrice: 1.10, salePrice: 2.40, stock: 65, minStock: 15, unit: 'unidad' },
       // Plomería
-      { sku: 'PLO-001', name: 'Tubo PVC 1/2" (metro)', categoryId: categories[2].id, purchasePrice: 0.60, salePrice: 1.30, stock: 200, minStock: 50, unit: 'metro' },
-      { sku: 'PLO-002', name: 'Codo PVC 1/2" 90°', categoryId: categories[2].id, purchasePrice: 0.15, salePrice: 0.35, stock: 150, minStock: 30, unit: 'unidad' },
+      { sku: 'PLO-001', name: 'Tubo PVC 1/2" (metro)', categoryId: categoryMap['Plomería'], purchasePrice: 0.60, salePrice: 1.30, stock: 200, minStock: 50, unit: 'metro' },
+      { sku: 'PLO-002', name: 'Codo PVC 1/2" 90°', categoryId: categoryMap['Plomería'], purchasePrice: 0.15, salePrice: 0.35, stock: 150, minStock: 30, unit: 'unidad' },
       // Construcción
-      { sku: 'CON-001', name: 'Cemento Portland 50kg', categoryId: categories[3].id, purchasePrice: 5.20, salePrice: 8.50, stock: 30, minStock: 10, unit: 'saco' },
-      { sku: 'CON-002', name: 'Bloque 15x20x40cm', categoryId: categories[3].id, purchasePrice: 0.35, salePrice: 0.65, stock: 3, minStock: 100, unit: 'unidad' },
+      { sku: 'CON-001', name: 'Cemento Portland 50kg', categoryId: categoryMap['Construcción'], purchasePrice: 5.20, salePrice: 8.50, stock: 30, minStock: 10, unit: 'saco' },
+      { sku: 'CON-002', name: 'Bloque 15x20x40cm', categoryId: categoryMap['Construcción'], purchasePrice: 0.35, salePrice: 0.65, stock: 3, minStock: 100, unit: 'unidad' },
       // Pintura
-      { sku: 'PIN-001', name: 'Pintura látex blanca 1 galón', categoryId: categories[4].id, purchasePrice: 7.50, salePrice: 14.90, stock: 20, minStock: 5, unit: 'galón' },
-      { sku: 'PIN-002', name: 'Rodillo para pintar 9"', categoryId: categories[4].id, purchasePrice: 2.00, salePrice: 4.50, stock: 35, minStock: 8, unit: 'unidad' },
+      { sku: 'PIN-001', name: 'Pintura látex blanca 1 galón', categoryId: categoryMap['Pintura'], purchasePrice: 7.50, salePrice: 14.90, stock: 20, minStock: 5, unit: 'galón' },
+      { sku: 'PIN-002', name: 'Rodillo para pintar 9"', categoryId: categoryMap['Pintura'], purchasePrice: 2.00, salePrice: 4.50, stock: 35, minStock: 8, unit: 'unidad' },
       // Fijaciones
-      { sku: 'FIJ-001', name: 'Tornillo madera 2" x100', categoryId: categories[5].id, purchasePrice: 1.50, salePrice: 3.20, stock: 50, minStock: 10, unit: 'bolsa' },
-      { sku: 'FIJ-002', name: 'Clavo concreto 2" x500g', categoryId: categories[5].id, purchasePrice: 1.80, salePrice: 3.80, stock: 2, minStock: 8, unit: 'bolsa' },
-      { sku: 'FIJ-003', name: 'Tarugo plástico 6mm x50', categoryId: categories[5].id, purchasePrice: 0.90, salePrice: 2.00, stock: 40, minStock: 10, unit: 'bolsa' },
+      { sku: 'FIJ-001', name: 'Tornillo madera 2" x100', categoryId: categoryMap['Fijaciones'], purchasePrice: 1.50, salePrice: 3.20, stock: 50, minStock: 10, unit: 'bolsa' },
+      { sku: 'FIJ-002', name: 'Clavo concreto 2" x500g', categoryId: categoryMap['Fijaciones'], purchasePrice: 1.80, salePrice: 3.80, stock: 2, minStock: 8, unit: 'bolsa' },
+      { sku: 'FIJ-003', name: 'Tarugo plástico 6mm x50', categoryId: categoryMap['Fijaciones'], purchasePrice: 0.90, salePrice: 2.00, stock: 40, minStock: 10, unit: 'bolsa' },
     ];
 
-    const products = [];
+    const products: Product[] = [];
     for (const prod of productData) {
       const product = await db.product.upsert({
         where: { sku: prod.sku },
         update: {},
-        create: prod,
+        create: prod as any, // Cast to any here to simplify, or define full type
       });
       products.push(product);
     }
@@ -131,15 +132,24 @@ export async function POST() {
       },
     ];
 
-    const clients = [];
     for (const cli of clientData) {
-      const client = await db.client.upsert({
+      await db.client.upsert({
         where: { documentNumber: cli.documentNumber },
         update: {},
         create: cli,
       });
-      clients.push(client);
     }
+
+    // --- Warehouses ---
+    const mainWarehouse = await db.warehouse.upsert({
+      where: { name: 'Bodega Central' },
+      update: {},
+      create: {
+        name: 'Bodega Central',
+        description: 'Bodega principal de la ferretería',
+        location: 'Matriz',
+      },
+    });
 
     // --- Suppliers ---
     const supplierData = [
@@ -167,14 +177,12 @@ export async function POST() {
       },
     ];
 
-    const suppliers = [];
     for (const sup of supplierData) {
-      const supplier = await db.supplier.upsert({
+      await db.supplier.upsert({
         where: { documentNumber: sup.documentNumber },
         update: {},
         create: sup,
       });
-      suppliers.push(supplier);
     }
 
     // --- System Config ---
@@ -196,25 +204,41 @@ export async function POST() {
       { key: 'tax_rate', value: '12', description: 'Porcentaje de IVA por defecto' },
     ];
 
-    const configs = [];
     for (const cfg of configData) {
-      const config = await db.systemConfig.upsert({
+      await db.systemConfig.upsert({
         where: { key: cfg.key },
         update: { value: cfg.value },
         create: cfg,
       });
-      configs.push(config);
+    }
+
+    // --- Initialize Warehouse Stocks ---
+    for (const prod of products) {
+      await db.warehouseStock.upsert({
+        where: {
+          productId_warehouseId: {
+            productId: prod.id,
+            warehouseId: mainWarehouse.id,
+          },
+        },
+        update: { stock: prod.stock },
+        create: {
+          productId: prod.id,
+          warehouseId: mainWarehouse.id,
+          stock: prod.stock,
+        },
+      });
     }
 
     return NextResponse.json({
       message: 'Base de datos inicializada correctamente',
       counts: {
         users: 2,
-        categories: categories.length,
+        categories: Object.keys(categoryMap).length,
         products: products.length,
-        clients: clients.length,
-        suppliers: suppliers.length,
-        configs: configs.length,
+        clients: clientData.length,
+        suppliers: supplierData.length,
+        configs: configData.length,
       },
     });
   } catch (error) {

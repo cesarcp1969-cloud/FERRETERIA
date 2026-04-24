@@ -56,7 +56,7 @@ function getStepIndex(status: string): number {
 }
 
 export function InvoiceDetail({
-  invoice,
+  invoice: invoiceProp,
   open,
   onOpenChange,
   onUpdated,
@@ -66,6 +66,28 @@ export function InvoiceDetail({
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [xmlContent, setXmlContent] = useState<string | null>(null);
   const [xmlLoading, setXmlLoading] = useState(false);
+  
+  // Local invoice state to track changes
+  const [invoice, setInvoice] = useState(invoiceProp);
+
+  // Sync invoice when prop changes
+  useEffect(() => {
+    setInvoice(invoiceProp);
+  }, [invoiceProp]);
+
+  // Refresh invoice after actions
+  useEffect(() => {
+    if (invoice?.id && actionLoading === null) {
+      fetch(`/api/invoices/${invoice.id}`)
+        .then(res => res.json())
+        .then(data => {
+          if (data) {
+            setInvoice(data);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [invoice?.id, actionLoading]);
 
   // Reset XML content when invoice changes
   useEffect(() => {
@@ -113,20 +135,21 @@ export function InvoiceDetail({
     }
   };
 
-  // Simulated SRI actions
-  const handleSign = async () => {
+const handleSign = async () => {
     setActionLoading('sign');
     try {
-      const res = await fetch(`/api/invoices/${invoice.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sriStatus: 'signed' }),
+      const res = await fetch(`/api/invoices/${invoice.id}/sign`, {
+        method: 'POST',
       });
-      if (!res.ok) throw new Error('Error al firmar');
-      toast({ title: 'Factura firmada', description: 'Firma digital aplicada (simulada)' });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || 'Error al firmar');
+      }
+      const data = await res.json();
+      toast({ title: 'Factura firmada', description: data.message || 'Firma digital aplicada' });
       onUpdated?.();
-    } catch {
-      toast({ title: 'Error', description: 'No se pudo firmar la factura', variant: 'destructive' });
+    } catch (err) {
+      toast({ title: 'Error', description: err instanceof Error ? err.message : 'No se pudo firmar la factura', variant: 'destructive' });
     } finally {
       setActionLoading(null);
     }
@@ -135,16 +158,18 @@ export function InvoiceDetail({
   const handleSendToSri = async () => {
     setActionLoading('send');
     try {
-      const res = await fetch(`/api/invoices/${invoice.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sriStatus: 'sent' }),
+      const res = await fetch(`/api/invoices/${invoice.id}/send`, {
+        method: 'POST',
       });
-      if (!res.ok) throw new Error('Error al enviar');
-      toast({ title: 'Factura enviada al SRI', description: 'Enviada para autorización (simulada)' });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || 'Error al enviar');
+      }
+      const data = await res.json();
+      toast({ title: 'Factura enviada al SRI', description: data.mensajes || data.message });
       onUpdated?.();
-    } catch {
-      toast({ title: 'Error', description: 'No se pudo enviar al SRI', variant: 'destructive' });
+    } catch (err) {
+      toast({ title: 'Error', description: err instanceof Error ? err.message : 'No se pudo enviar al SRI', variant: 'destructive' });
     } finally {
       setActionLoading(null);
     }
@@ -153,47 +178,38 @@ export function InvoiceDetail({
   const handleCheckAuthorization = async () => {
     setActionLoading('auth');
     try {
-      // Simulate SRI response - randomly authorized or rejected
-      const isAuthorized = Math.random() > 0.3;
-      const body = isAuthorized
-        ? {
-            sriStatus: 'authorized',
-            sriAuthNumber: `${Date.now()}${Math.floor(Math.random() * 1000)}`,
-            sriAuthDate: new Date().toISOString(),
-          }
-        : {
-            sriStatus: 'rejected',
-            sriMessages: `RECHAZADA - Error en la validación: ${
-              ['Clave de acceso duplicada', 'RUC del emisor no registrado', 'Fecha de emisión fuera de rango'][
-                Math.floor(Math.random() * 3)
-              ]
-            }`,
-          };
-
-      const res = await fetch(`/api/invoices/${invoice.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+      const res = await fetch(`/api/invoices/${invoice.id}/authorize`, {
+        method: 'POST',
       });
 
-      if (!res.ok) throw new Error('Error al consultar');
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || 'Error al consultar');
+      }
 
-      if (isAuthorized) {
+      const data = await res.json();
+
+      if (data.estado === 'AUTORIZADO') {
         toast({
           title: 'Factura Autorizada',
-          description: 'El SRI ha autorizado la factura electrónica (simulado)',
+          description: data.mensajes || `Autorización: ${data.numeroAutorizacion}`,
+        });
+      } else if (data.estado === 'EN_PROCESO') {
+        toast({
+          title: 'En Proceso',
+          description: data.mensajes || 'La factura está en proceso de autorización',
         });
       } else {
         toast({
           title: 'Factura Rechazada',
-          description: 'El SRI ha rechazado la factura (simulado)',
+          description: data.mensajes || 'El SRI ha rechazado la factura',
           variant: 'destructive',
         });
       }
 
       onUpdated?.();
-    } catch {
-      toast({ title: 'Error', description: 'No se pudo consultar la autorización', variant: 'destructive' });
+    } catch (err) {
+      toast({ title: 'Error', description: err instanceof Error ? err.message : 'No se pudo consultar la autorización', variant: 'destructive' });
     } finally {
       setActionLoading(null);
     }

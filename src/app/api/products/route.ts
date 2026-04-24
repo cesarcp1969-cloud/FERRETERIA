@@ -32,7 +32,12 @@ export async function GET(request: Request) {
 
     const products = await db.product.findMany({
       where,
-      include: { category: true },
+      include: { 
+        category: true,
+        warehouseStocks: {
+          include: { warehouse: true }
+        }
+      },
       orderBy: { name: 'asc' },
     });
 
@@ -56,7 +61,18 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { sku, name, categoryId, salePrice, purchasePrice, stock, minStock, unit, description } = body;
+    const { sku, name, categoryId, salePrice, purchasePrice, stock, minStock, unit, description } = body as {
+      sku: string;
+      name: string;
+      categoryId: string;
+      salePrice: number;
+      purchasePrice?: number;
+      stock?: number;
+      minStock?: number;
+      unit?: string;
+      description?: string;
+      imageUrl?: string;
+    };
 
     if (!sku || !name || !categoryId || salePrice === undefined) {
       return NextResponse.json(
@@ -77,25 +93,50 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'La categoría no existe' }, { status: 400 });
     }
 
-    const product = await db.product.create({
-      data: {
-        sku,
-        name,
-        description: description || null,
-        imageUrl: body.imageUrl || null,
-        categoryId,
-        purchasePrice: purchasePrice || 0,
-        salePrice,
-        stock: stock || 0,
-        minStock: minStock || 5,
-        unit: unit || 'unidad',
-      },
-      include: { category: true },
+    // Create product and initialize stocks in all warehouses
+    const product = await db.$transaction(async (tx) => {
+      const newProduct = await tx.product.create({
+        data: {
+          sku,
+          name,
+          description: description || null,
+          imageUrl: body.imageUrl || null,
+          categoryId,
+          purchasePrice: purchasePrice || 0,
+          salePrice,
+          stock: stock || 0,
+          minStock: minStock || 5,
+          unit: unit || 'unidad',
+        },
+        include: { category: true },
+      });
+
+      // Fetch all active warehouses
+      const warehouses = await tx.warehouse.findMany({
+        where: { active: true },
+        select: { id: true }
+      });
+
+      // Create initial stock (0) for this new product in all existing warehouses
+      if (warehouses.length > 0) {
+        await tx.warehouseStock.createMany({
+          data: warehouses.map(wh => ({
+            productId: newProduct.id,
+            warehouseId: wh.id,
+            stock: 0
+          }))
+        });
+      }
+
+      return newProduct;
     });
 
     return NextResponse.json(product, { status: 201 });
   } catch (error) {
     console.error('Error creating product:', error);
-    return NextResponse.json({ error: 'Error al crear producto' }, { status: 500 });
+    return NextResponse.json({ 
+      error: 'Error al crear producto',
+      details: error instanceof Error ? error.message : String(error)
+    }, { status: 500 });
   }
 }

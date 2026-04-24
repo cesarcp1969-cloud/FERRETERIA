@@ -57,15 +57,16 @@ function generateAccessKey(
   environment: string,
   establishment: string,
   emissionPoint: string,
-  sequential: string
+  sequential: string,
+  codDoc: string = '01'
 ): string {
   const day = String(date.getDate()).padStart(2, '0');
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const year = date.getFullYear();
   const fecha = `${day}${month}${year}`;
 
-  const tipoComprobante = '01'; // 01 = Factura
-  const ambienteCode = environment === 'producción' || environment === 'produccion' ? '2' : '1';
+  const tipoComprobante = codDoc;
+  const ambienteCode = environment === '2' || environment === 'producción' || environment === 'produccion' ? '2' : '1';
 
   // Random 8-digit code
   const codigoRandom = String(Math.floor(Math.random() * 100000000)).padStart(8, '0');
@@ -127,8 +128,8 @@ function generateInvoiceXML(
     }>;
   }
 ): string {
-  const ambienteCode = environment === 'producción' || environment === 'produccion' ? '2' : '1';
-  const tipoEmision = emissionType === 'contingencia' ? '2' : '1';
+  const ambienteCode = environment === '2' || environment === 'producción' || environment === 'produccion' ? '2' : '1';
+  const tipoEmision = emissionType === '2' || emissionType === 'contingencia' ? '2' : '1';
   const tipoIdentificacionComprador = client.documentType === 'ruc' ? '04' : client.documentType === 'cedula' ? '05' : '06';
 
   const itemsXml = order.items.map((item, index) => {
@@ -175,16 +176,17 @@ function generateInvoiceXML(
     <nombreComercial>${escapeXml(companyConfig.company_trade_name || '')}</nombreComercial>
     <ruc>${companyConfig.company_ruc || ''}</ruc>
     <claveAcceso>${accessKey}</claveAcceso>
-    <codDoc>01</codDoc>
+    <codDoc>${companyConfig.sri_cod_doc || '01'}</codDoc>
     <estab>${companyConfig.sri_establishment || '001'}</estab>
     <ptoEmi>${companyConfig.sri_emission_point || '001'}</ptoEmi>
     <secuencial>${invoiceNumber.split('-').pop() || '000000001'}</secuencial>
     <dirMatriz>${escapeXml(companyConfig.company_address || '')}</dirMatriz>
+    ${companyConfig.sri_contribuyente_especial ? `<contribuyenteEspecial>${companyConfig.sri_contribuyente_especial}</contribuyenteEspecial>` : ''}
   </infoTributaria>
   <infoFactura>
     <fechaEmision>${new Date().toISOString().split('T')[0]}</fechaEmision>
     <dirEstablecimiento>${escapeXml(companyConfig.company_address || '')}</dirEstablecimiento>
-    <obligadoContabilidad>SI</obligadoContabilidad>
+    <obligadoContabilidad>${companyConfig.sri_obligado_contabilidad || 'SI'}</obligadoContabilidad>
     <tipoIdentificacionComprador>${tipoIdentificacionComprador}</tipoIdentificacionComprador>
     <razonSocialComprador>${escapeXml(client.name)}</razonSocialComprador>
     <identificacionComprador>${client.documentNumber}</identificacionComprador>
@@ -315,13 +317,15 @@ export async function POST(request: Request) {
     });
 
     // Generate access key
+    const codDoc = configMap.sri_cod_doc || '01';
     const accessKey = generateAccessKey(
       new Date(),
       configMap.company_ruc || '1790123456001',
       env,
       establishment,
       emissionPoint,
-      String(sequential).padStart(9, '0')
+      String(sequential).padStart(9, '0'),
+      codDoc
     );
 
     // Generate XML

@@ -37,12 +37,16 @@ import {
   Download,
   MoreHorizontal,
   Pen,
+  Settings,
+  FileKey,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { formatDate, formatSriStatus } from '@/lib/helpers';
 import { InvoiceDetail } from './invoice-detail';
 import { InvoiceCreateDialog } from './invoice-create-dialog';
 import { SriStatusUpdateDialog } from './sri-status-update-dialog';
+import { InvoiceConfigDialog } from './invoice-config-dialog';
+import { CertificateUploadDialog } from './certificate-upload-dialog';
 import type { Invoice } from '@/lib/types';
 
 export function BillingView() {
@@ -55,6 +59,8 @@ export function BillingView() {
   const [createOpen, setCreateOpen] = useState(false);
   const [sriUpdateOpen, setSriUpdateOpen] = useState(false);
   const [sriUpdateInvoice, setSriUpdateInvoice] = useState<Invoice | null>(null);
+  const [configOpen, setConfigOpen] = useState(false);
+  const [certOpen, setCertOpen] = useState(false);
 
   const fetchInvoices = useCallback(async () => {
     setLoading(true);
@@ -134,13 +140,23 @@ export function BillingView() {
           <h2 className="text-2xl font-bold tracking-tight">Facturación Electrónica</h2>
           <p className="text-muted-foreground">Gestión de facturas electrónicas y estado SRI</p>
         </div>
-        <Button
-          onClick={() => setCreateOpen(true)}
-          className="bg-emerald-600 hover:bg-emerald-700"
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          Generar Factura
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setCertOpen(true)}>
+            <FileKey className="mr-2 h-4 w-4" />
+            Certificado
+          </Button>
+          <Button variant="outline" onClick={() => setConfigOpen(true)}>
+            <Settings className="mr-2 h-4 w-4" />
+            Configurar
+          </Button>
+          <Button
+            onClick={() => setCreateOpen(true)}
+            className="bg-emerald-600 hover:bg-emerald-700"
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            Generar Factura
+          </Button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -315,6 +331,18 @@ export function BillingView() {
         open={sriUpdateOpen}
         onOpenChange={setSriUpdateOpen}
         onUpdated={fetchInvoices}
+      />
+
+      {/* Invoice Config Dialog */}
+      <InvoiceConfigDialog
+        open={configOpen}
+        onOpenChange={setConfigOpen}
+      />
+
+      {/* Certificate Upload Dialog */}
+      <CertificateUploadDialog
+        open={certOpen}
+        onOpenChange={setCertOpen}
       />
     </div>
   );

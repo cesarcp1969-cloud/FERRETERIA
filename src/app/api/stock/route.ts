@@ -31,6 +31,7 @@ export async function GET(request: Request) {
       include: {
         product: { select: { id: true, name: true, sku: true } },
         user: { select: { id: true, name: true } },
+        warehouse: { select: { id: true, name: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -53,11 +54,11 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { productId, type, quantity, reason, userId } = body;
+    const { productId, warehouseId, type, quantity, reason, userId } = body;
 
-    if (!productId || !type || quantity === undefined || !userId) {
+    if (!productId || !warehouseId || !type || quantity === undefined || !userId) {
       return NextResponse.json(
-        { error: 'Campos requeridos: productId, type, quantity, userId' },
+        { error: 'Campos requeridos: productId, warehouseId, type, quantity, userId' },
         { status: 400 }
       );
     }
@@ -76,11 +77,26 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Producto no encontrado' }, { status: 404 });
     }
 
+    // Verify warehouse exists
+    const warehouse = await db.warehouse.findUnique({ where: { id: warehouseId } });
+    if (!warehouse) {
+      return NextResponse.json({ error: 'Bodega no encontrada' }, { status: 404 });
+    }
+
     // Verify user exists
     const user = await db.user.findUnique({ where: { id: userId } });
     if (!user) {
       return NextResponse.json({ error: 'Usuario no encontrado' }, { status: 404 });
     }
+
+    // Get current warehouse stock
+    const warehouseStock = await db.warehouseStock.findUnique({
+      where: {
+        productId_warehouseId: { productId, warehouseId }
+      }
+    });
+
+    const currentWarehouseStock = warehouseStock?.stock || 0;
 
     // Determine stock change and movement quantity
     let stockChange: number;
@@ -92,9 +108,9 @@ export async function POST(request: Request) {
         movementQuantity = quantity;
         break;
       case 'exit':
-        if (product.stock < quantity) {
+        if (currentWarehouseStock < quantity) {
           return NextResponse.json(
-            { error: `Stock insuficiente. Stock actual: ${product.stock}, cantidad a retirar: ${quantity}` },
+            { error: `Stock insuficiente en la bodega. Stock actual: ${currentWarehouseStock}, cantidad a retirar: ${quantity}` },
             { status: 400 }
           );
         }
@@ -111,7 +127,22 @@ export async function POST(request: Request) {
 
     // Execute in transaction
     const result = await db.$transaction(async (tx) => {
-      // Update product stock
+      // Update or create warehouse stock
+      const updatedWarehouseStock = await tx.warehouseStock.upsert({
+        where: {
+          productId_warehouseId: { productId, warehouseId }
+        },
+        create: {
+          productId,
+          warehouseId,
+          stock: stockChange
+        },
+        update: {
+          stock: { increment: stockChange }
+        }
+      });
+
+      // Update total product stock
       const updatedProduct = await tx.product.update({
         where: { id: productId },
         data: { stock: { increment: stockChange } },
@@ -122,6 +153,7 @@ export async function POST(request: Request) {
       const movement = await tx.stockMovement.create({
         data: {
           productId,
+          warehouseId,
           type,
           quantity: movementQuantity,
           reason: reason || null,
@@ -130,6 +162,7 @@ export async function POST(request: Request) {
         include: {
           product: { select: { name: true, sku: true } },
           user: { select: { name: true } },
+          warehouse: { select: { name: true } },
         },
       });
 

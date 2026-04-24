@@ -9,8 +9,9 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ============================================================
@@ -29,8 +30,8 @@ model User {
   updatedAt DateTime @updatedAt
 
   // Relaciones
-  orders     Order[]        // Ventas registradas por este vendedor
-  stockMovs  StockMovement[] // Movimientos de stock registrados
+  orders    Order[] // Ventas registradas por este vendedor
+  stockMovs StockMovement[] // Movimientos de stock registrados
 
   @@index([role])
   @@index([email])
@@ -45,7 +46,7 @@ model Category {
   id          String   @id @default(cuid())
   name        String   @unique
   description String?
-  imageUrl    String?  // Imagen de la categoría
+  imageUrl    String? // Imagen de la categoría
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -57,25 +58,26 @@ model Category {
 }
 
 model Product {
-  id           String   @id @default(cuid())
-  sku          String   @unique
-  name         String
-  description  String?
-  imageUrl     String?  // Imagen del producto
-  categoryId   String
-  purchasePrice Float   @default(0) // Precio de compra (costo)
-  salePrice    Float   @default(0) // Precio de venta
-  stock        Int     @default(0) // Stock actual
-  minStock     Int     @default(5) // Stock mínimo para alertas
-  unit         String   @default("unidad") // unidad, metro, kilo, litro, etc.
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String   @id @default(cuid())
+  sku           String   @unique
+  name          String
+  description   String?
+  imageUrl      String? // Imagen del producto
+  categoryId    String
+  purchasePrice Float    @default(0) // Precio de compra (costo)
+  salePrice     Float    @default(0) // Precio de venta
+  stock         Int      @default(0) // Stock actual
+  minStock      Int      @default(5) // Stock mínimo para alertas
+  unit          String   @default("unidad") // unidad, metro, kilo, litro, etc.
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   // Relaciones
-  category     Category        @relation(fields: [categoryId], references: [id])
-  orderItems   OrderItem[]
-  stockMovements StockMovement[]
+  category        Category         @relation(fields: [categoryId], references: [id])
+  orderItems      OrderItem[]
+  stockMovements  StockMovement[]
+  warehouseStocks WarehouseStock[]
 
   @@index([sku])
   @@index([name])
@@ -84,22 +86,60 @@ model Product {
 }
 
 model StockMovement {
-  id         String   @id @default(cuid())
-  productId  String
-  type       String   // entry, exit, adjustment
-  quantity   Int      // Positivo para entry, negativo para exit/adjustment
-  reason     String?  // Motivo del movimiento
-  reference  String?  // Referencia al documento (orderId, invoiceId, etc.)
-  userId     String
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  productId String
+  type      String // entry, exit, adjustment
+  quantity  Int // Positivo para entry, negativo para exit/adjustment
+  reason    String?  // Motivo del movimiento
+  reference String?  // Referencia al documento (orderId, invoiceId, etc.)
+  userId    String
+  warehouseId String? // Bodega donde ocurrió el movimiento
+  createdAt DateTime @default(now())
 
   // Relaciones
-  product Product @relation(fields: [productId], references: [id])
-  user    User    @relation(fields: [userId], references: [id])
+  product   Product    @relation(fields: [productId], references: [id])
+  user      User       @relation(fields: [userId], references: [id])
+  warehouse Warehouse? @relation(fields: [warehouseId], references: [id])
 
   @@index([productId])
   @@index([type])
   @@index([createdAt])
+  @@index([warehouseId])
+}
+
+// ============================================================
+// BODEGAS Y STOCK POR UBICACIÓN
+// ============================================================
+
+model Warehouse {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  location    String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  stocks      WarehouseStock[]
+  movements   StockMovement[]
+
+  @@index([name])
+}
+
+model WarehouseStock {
+  id          String   @id @default(cuid())
+  productId   String
+  warehouseId String
+  stock       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, warehouseId])
+  @@index([productId])
+  @@index([warehouseId])
 }
 
 // ============================================================
@@ -110,10 +150,10 @@ model StockMovement {
 model Client {
   id             String   @id @default(cuid())
   type           String   @default("natural") // natural, juridica
-  documentType   String   @default("cedula")  // cedula, ruc, pasaporte
+  documentType   String   @default("cedula") // cedula, ruc, pasaporte
   documentNumber String   @unique
-  name           String   // Nombre completo o razón social
-  tradeName      String?  // Nombre comercial
+  name           String // Nombre completo o razón social
+  tradeName      String? // Nombre comercial
   email          String?
   phone          String?
   address        String?
@@ -135,10 +175,10 @@ model Client {
 model Supplier {
   id             String   @id @default(cuid())
   type           String   @default("juridica") // natural, juridica
-  documentType   String   @default("ruc")      // cedula, ruc, pasaporte
+  documentType   String   @default("ruc") // cedula, ruc, pasaporte
   documentNumber String   @unique
-  name           String   // Razón social
-  tradeName      String?  // Nombre comercial
+  name           String // Razón social
+  tradeName      String? // Nombre comercial
   email          String?
   phone          String?
   address        String?
@@ -159,7 +199,7 @@ model Order {
   id          String   @id @default(cuid())
   orderNumber String   @unique // Número secuencial de pedido
   clientId    String
-  userId      String   // Vendedor que registra la venta
+  userId      String // Vendedor que registra la venta
   status      String   @default("pending") // pending, confirmed, invoiced, cancelled
   subtotal    Float    @default(0) // Subtotal sin IVA
   tax         Float    @default(0) // Total IVA
@@ -169,10 +209,10 @@ model Order {
   updatedAt   DateTime @updatedAt
 
   // Relaciones
-  client     Client      @relation(fields: [clientId], references: [id])
-  user       User        @relation(fields: [userId], references: [id])
-  items      OrderItem[]
-  invoice    Invoice?
+  client  Client      @relation(fields: [clientId], references: [id])
+  user    User        @relation(fields: [userId], references: [id])
+  items   OrderItem[]
+  invoice Invoice?
 
   @@index([orderNumber])
   @@index([clientId])
@@ -205,29 +245,29 @@ model OrderItem {
 // ============================================================
 
 model Invoice {
-  id               String   @id @default(cuid())
-  invoiceNumber    String   @unique // Secuencial: 001-001-000000001
-  orderId          String   @unique // Una factura por pedido
-  clientId         String
+  id            String   @id @default(cuid())
+  invoiceNumber String   @unique // Secuencial: 001-001-000000001
+  orderId       String   @unique // Una factura por pedido
+  clientId      String
   // --- Campos SRI ---
-  accessKey        String?  // Clave de acceso generada (49 dígitos)
-  environment      String   @default("pruebas") // pruebas, producción
-  emissionType     String   @default("normal")  // normal, contingencia
-  xmlContent       String?  // XML firmado digitalmente
-  jsonContent      String?  // Representación JSON del comprobante
-  signature        String?  // Firma digital (PKCS#7)
+  accessKey     String? // Clave de acceso generada (49 dígitos)
+  environment   String   @default("pruebas") // pruebas, producción
+  emissionType  String   @default("normal") // normal, contingencia
+  xmlContent    String? // XML firmado digitalmente
+  jsonContent   String? // Representación JSON del comprobante
+  signature     String? // Firma digital (PKCS#7)
   // --- Estado SRI ---
-  sriStatus        String   @default("pending") // pending, signed, sent, authorized, rejected, not_returned
-  sriAuthNumber    String?  // Número de autorización del SRI
-  sriAuthDate      String?  // Fecha y hora de autorización
-  sriMessages      String?  // Mensajes del SRI (JSON con comprobantes rechazados)
+  sriStatus     String   @default("pending") // pending, signed, sent, authorized, rejected, not_returned
+  sriAuthNumber String? // Número de autorización del SRI
+  sriAuthDate   String? // Fecha y hora de autorización
+  sriMessages   String? // Mensajes del SRI (JSON con comprobantes rechazados)
   // --- Metadata ---
-  issueDate        DateTime @default(now()) // Fecha de emisión
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  issueDate     DateTime @default(now()) // Fecha de emisión
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   // Relaciones
-  order Order  @relation(fields: [orderId], references: [id])
+  order  Order  @relation(fields: [orderId], references: [id])
   client Client @relation(fields: [clientId], references: [id])
 
   @@index([invoiceNumber])
@@ -241,11 +281,11 @@ model Invoice {
 // ============================================================
 
 model SystemConfig {
-  id                String @id @default(cuid())
-  key               String @unique
-  value             String
-  description       String?
-  updatedAt         DateTime @updatedAt
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
 
   @@index([key])
 }

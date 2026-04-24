@@ -59,7 +59,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAppStore } from '@/lib/store';
 import { formatCurrency, formatDate, formatOrderStatus } from '@/lib/helpers';
 import { OrderDetail } from './order-detail';
-import type { Product, Client, Order, Category } from '@/lib/types';
+import type { Product, Client, Order, Category, Warehouse } from '@/lib/types';
 
 interface CartItem {
   product: Product;
@@ -82,6 +82,8 @@ function POSTerminal() {
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('all');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [loadingProducts, setLoadingProducts] = useState(true);
@@ -106,11 +108,16 @@ function POSTerminal() {
     }
   }, [productSearch, selectedCategory]);
 
-  // Fetch categories
+  // Fetch categories and warehouses
   useEffect(() => {
     fetch('/api/categories')
       .then((res) => res.ok ? res.json() : [])
       .then((data) => setCategories(data))
+      .catch(() => {});
+
+    fetch('/api/warehouses')
+      .then((res) => res.ok ? res.json() : [])
+      .then((data) => setWarehouses(data))
       .catch(() => {});
   }, []);
 
@@ -138,19 +145,27 @@ function POSTerminal() {
     return () => clearTimeout(timer);
   }, [clientSearch]);
 
+  // Helper to get stock for a product (global or by warehouse)
+  const getProductStock = (product: Product) => {
+    if (selectedWarehouseId === 'all') return product.stock;
+    const ws = product.warehouseStocks?.find(w => w.warehouseId === selectedWarehouseId);
+    return ws ? ws.stock : 0;
+  };
+
   // Add product to cart
   const addToCart = (product: Product) => {
+    const availableStock = getProductStock(product);
     setCart((prev) => {
       const existing = prev.find((item) => item.product.id === product.id);
       if (existing) {
-        if (existing.quantity >= product.stock) return prev;
+        if (existing.quantity >= availableStock) return prev;
         return prev.map((item) =>
           item.product.id === product.id
             ? { ...item, quantity: item.quantity + 1 }
             : item
         );
       }
-      if (product.stock <= 0) return prev;
+      if (availableStock <= 0) return prev;
       return [...prev, { product, quantity: 1, discount: 0 }];
     });
   };
@@ -205,11 +220,16 @@ function POSTerminal() {
     }
 
     // Validate stock
-    const stockIssue = cart.find((item) => item.quantity > item.product.stock);
+    const stockIssue = cart.find((item) => {
+      const availableStock = getProductStock(item.product);
+      return item.quantity > availableStock;
+    });
+
     if (stockIssue) {
+      const availableStock = getProductStock(stockIssue.product);
       toast({
         title: 'Stock insuficiente',
-        description: `${stockIssue.product.name}: stock disponible ${stockIssue.product.stock}`,
+        description: `${stockIssue.product.name}: stock disponible ${availableStock}`,
         variant: 'destructive',
       });
       return;
@@ -229,6 +249,7 @@ function POSTerminal() {
             discount: item.discount,
           })),
           notes: notes || undefined,
+          warehouseId: selectedWarehouseId !== 'all' ? selectedWarehouseId : undefined,
         }),
       });
 
@@ -280,6 +301,19 @@ function POSTerminal() {
                   className="pl-9"
                 />
               </div>
+              <Select value={selectedWarehouseId} onValueChange={setSelectedWarehouseId}>
+                <SelectTrigger className="w-full sm:w-48">
+                  <SelectValue placeholder="Bodega" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Stock Global</SelectItem>
+                  {warehouses.map((w) => (
+                    <SelectItem key={w.id} value={w.id}>
+                      {w.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Select value={selectedCategory} onValueChange={setSelectedCategory}>
                 <SelectTrigger className="w-full sm:w-48">
                   <SelectValue placeholder="Categoría" />
@@ -339,10 +373,10 @@ function POSTerminal() {
                             {formatCurrency(product.salePrice)}
                           </span>
                           <Badge
-                            variant={product.stock <= product.minStock ? 'destructive' : 'secondary'}
+                            variant={getProductStock(product) <= product.minStock ? 'destructive' : 'secondary'}
                             className="text-[10px] px-1.5 py-0"
                           >
-                            Stock: {product.stock}
+                            {selectedWarehouseId === 'all' ? 'Total: ' : 'Bodega: '} {getProductStock(product)}
                           </Badge>
                         </div>
                       </div>
@@ -459,7 +493,7 @@ function POSTerminal() {
                           {stockWarning && (
                             <div className="flex items-center gap-1 mt-1 text-red-600 dark:text-red-400">
                               <AlertTriangle className="h-3 w-3" />
-                              <span className="text-xs">Stock disponible: {item.product.stock}</span>
+                              <span className="text-xs">Stock disponible: {getProductStock(item.product)}</span>
                             </div>
                           )}
                         </div>
@@ -487,7 +521,7 @@ function POSTerminal() {
                           <Input
                             type="number"
                             min={1}
-                            max={item.product.stock}
+                            max={getProductStock(item.product)}
                             value={item.quantity}
                             onChange={(e) =>
                               updateQuantity(item.product.id, parseInt(e.target.value) || 1)

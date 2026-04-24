@@ -49,6 +49,28 @@ export interface Product {
   category?: Category;
   orderItems?: OrderItem[];
   stockMovements?: StockMovement[];
+  warehouseStocks?: WarehouseStock[];
+}
+
+// --- Warehouse ---
+export interface Warehouse {
+  id: string;
+  name: string;
+  description: string | null;
+  location: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// --- WarehouseStock ---
+export interface WarehouseStock {
+  id: string;
+  productId: string;
+  warehouseId: string;
+  stock: number;
+  warehouse?: Warehouse;
+  product?: Product;
 }
 
 // --- Stock Movement ---
@@ -60,9 +82,11 @@ export interface StockMovement {
   reason: string | null;
   reference: string | null;
   userId: string;
+  warehouseId: string | null;
   createdAt: string;
   product?: Product;
   user?: User;
+  warehouse?: Warehouse;
 }
 
 // --- Client ---

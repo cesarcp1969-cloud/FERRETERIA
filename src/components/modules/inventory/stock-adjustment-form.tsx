@@ -23,11 +23,13 @@ import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore } from '@/lib/store';
 import type { Product } from '@/lib/types';
+import type { Warehouse } from './warehouse-form';
 
 interface StockAdjustmentFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   products: Product[];
+  warehouses: Warehouse[];
   onSuccess: () => void;
 }
 
@@ -37,10 +39,11 @@ const ADJUSTMENT_TYPES = [
   { value: 'adjustment', label: 'Ajuste', description: 'Ajustar stock (positivo o negativo)' },
 ];
 
-export function StockAdjustmentForm({ open, onOpenChange, products, onSuccess }: StockAdjustmentFormProps) {
+export function StockAdjustmentForm({ open, onOpenChange, products, warehouses, onSuccess }: StockAdjustmentFormProps) {
   const { currentUser } = useAppStore();
   const [loading, setLoading] = useState(false);
   const [productId, setProductId] = useState('');
+  const [warehouseId, setWarehouseId] = useState('');
   const [type, setType] = useState('entry');
   const [quantity, setQuantity] = useState('');
   const [reason, setReason] = useState('');
@@ -49,12 +52,13 @@ export function StockAdjustmentForm({ open, onOpenChange, products, onSuccess }:
   useEffect(() => {
     if (open) {
       setProductId('');
+      setWarehouseId(warehouses.length === 1 ? warehouses[0].id : '');
       setType('entry');
       setQuantity('');
       setReason('');
       setErrors({});
     }
-  }, [open]);
+  }, [open, warehouses]);
 
   const selectedProduct = products.find((p) => p.id === productId);
 
@@ -79,6 +83,7 @@ export function StockAdjustmentForm({ open, onOpenChange, products, onSuccess }:
     const newErrors: Record<string, string> = {};
 
     if (!productId) newErrors.productId = 'Selecciona un producto';
+    if (!warehouseId) newErrors.warehouseId = 'Selecciona una bodega';
     if (!quantity || parseFloat(quantity) <= 0) newErrors.quantity = 'Cantidad debe ser mayor a 0';
     if (!reason.trim()) newErrors.reason = 'El motivo es requerido';
 
@@ -102,6 +107,7 @@ export function StockAdjustmentForm({ open, onOpenChange, products, onSuccess }:
       const qty = parseFloat(quantity);
       const body = {
         productId,
+        warehouseId,
         type,
         quantity: type === 'adjustment' ? qty : qty,
         reason: reason.trim(),
@@ -160,6 +166,24 @@ export function StockAdjustmentForm({ open, onOpenChange, products, onSuccess }:
               </SelectContent>
             </Select>
             {errors.productId && <p className="text-xs text-destructive">{errors.productId}</p>}
+          </div>
+
+          {/* Warehouse Selector */}
+          <div className="space-y-2">
+            <Label>Bodega *</Label>
+            <Select value={warehouseId} onValueChange={setWarehouseId}>
+              <SelectTrigger className={errors.warehouseId ? 'border-destructive' : ''}>
+                <SelectValue placeholder="Seleccionar bodega" />
+              </SelectTrigger>
+              <SelectContent>
+                {warehouses.map((w) => (
+                  <SelectItem key={w.id} value={w.id}>
+                    {w.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {errors.warehouseId && <p className="text-xs text-destructive">{errors.warehouseId}</p>}
           </div>
 
           {/* Type */}

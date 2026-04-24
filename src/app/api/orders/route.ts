@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     const orders = await db.order.findMany({
       where,
       include: {
-        client: { select: { id: true, name: true, documentNumber: true } },
+        client: { select: { id: true, name: true, documentNumber: true, documentType: true } },
         user: { select: { id: true, name: true } },
         items: {
           include: {
@@ -71,7 +71,13 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { clientId, userId, items, notes } = body;
+    const { clientId, userId, items, notes, warehouseId } = body as {
+      clientId: string;
+      userId: string;
+      items: { productId: string; quantity: number; discount?: number }[];
+      notes?: string;
+      warehouseId?: string;
+    };
 
     if (!clientId || !userId || !items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
@@ -110,6 +116,18 @@ export async function POST(request: Request) {
 
     const productMap = new Map(products.map((p) => [p.id, p]));
 
+    // If warehouseId is provided, pre-fetch warehouse stocks for validation
+    let warehouseStocksMap = new Map<string, number>();
+    if (warehouseId) {
+      const warehouseStocks = await db.warehouseStock.findMany({
+        where: {
+          warehouseId,
+          productId: { in: productIds }
+        }
+      });
+      warehouseStocksMap = new Map(warehouseStocks.map(ws => [ws.productId, ws.stock]));
+    }
+
     for (const item of items) {
       const product = productMap.get(item.productId);
       if (!product) {
@@ -118,11 +136,24 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-      if (product.stock < item.quantity) {
-        return NextResponse.json(
-          { error: `Stock insuficiente para "${product.name}". Stock actual: ${product.stock}, solicitado: ${item.quantity}` },
-          { status: 400 }
-        );
+
+      // Validate against warehouse stock if warehouseId is provided
+      if (warehouseId) {
+        const wsStock = warehouseStocksMap.get(item.productId) || 0;
+        if (wsStock < item.quantity) {
+          return NextResponse.json(
+            { error: `Stock insuficiente en la bodega seleccionada para "${product.name}". Stock disponible: ${wsStock}, solicitado: ${item.quantity}` },
+            { status: 400 }
+          );
+        }
+      } else {
+        // Fallback to global stock validation
+        if (product.stock < item.quantity) {
+          return NextResponse.json(
+            { error: `Stock insuficiente para "${product.name}". Stock total: ${product.stock}, solicitado: ${item.quantity}` },
+            { status: 400 }
+          );
+        }
       }
     }
 
@@ -146,7 +177,15 @@ export async function POST(request: Request) {
       let orderTax = 0;
       let orderTotal = 0;
 
-      const orderItemsData = [];
+      const orderItemsData: {
+        productId: string;
+        quantity: number;
+        unitPrice: number;
+        discount: number;
+        subtotal: number;
+        tax: number;
+        total: number;
+      }[] = [];
 
       for (const item of items) {
         const product = productMap.get(item.productId)!;
@@ -170,11 +209,24 @@ export async function POST(request: Request) {
           total: Math.round(total * 100) / 100,
         });
 
-        // Deduct stock
+        // Deduct global stock
         await tx.product.update({
           where: { id: item.productId },
           data: { stock: { decrement: item.quantity } },
         });
+
+        // Deduct warehouse stock if applicable
+        if (warehouseId) {
+          await tx.warehouseStock.update({
+            where: {
+              productId_warehouseId: {
+                productId: item.productId,
+                warehouseId: warehouseId,
+              }
+            },
+            data: { stock: { decrement: item.quantity } },
+          });
+        }
 
         // Create stock movement
         await tx.stockMovement.create({
@@ -185,6 +237,7 @@ export async function POST(request: Request) {
             reason: `Venta - Pedido ${orderNumber}`,
             reference: orderNumber,
             userId,
+            warehouseId: warehouseId || null,
           },
         });
       }
@@ -221,6 +274,9 @@ export async function POST(request: Request) {
     return NextResponse.json(order, { status: 201 });
   } catch (error) {
     console.error('Error creating order:', error);
-    return NextResponse.json({ error: 'Error al crear pedido' }, { status: 500 });
+    return NextResponse.json({ 
+      error: 'Error al crear pedido',
+      details: error instanceof Error ? error.message : String(error)
+    }, { status: 500 });
   }
 }
